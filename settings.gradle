@@ -19,6 +19,8 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // MPAndroidChart живёт только на JitPack — не удалять
+        maven { url 'https://jitpack.io' }
     }
 }
 

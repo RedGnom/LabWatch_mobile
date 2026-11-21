@@ -55,4 +55,5 @@ dependencies {
     androidTestImplementation libs.ext.junit
     implementation libs.retrofit
     implementation libs.retrofit.gson
+    implementation libs.mpandroidchart
 }
