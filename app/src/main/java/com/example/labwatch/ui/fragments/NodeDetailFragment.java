@@ -1,6 +1,9 @@
 package com.example.labwatch.ui.fragments;
 
+import android.graphics.Color;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -13,16 +16,34 @@ import com.example.labwatch.R;
 import com.example.labwatch.data.api.ApiClient;
 import com.example.labwatch.data.models.Node;
 import com.example.labwatch.data.models.Telemetry;
+import com.example.labwatch.data.models.TelemetryHistory;
+import com.github.mikephil.charting.charts.LineChart;
+import com.github.mikephil.charting.components.XAxis;
+import com.github.mikephil.charting.data.Entry;
+import com.github.mikephil.charting.data.LineData;
+import com.github.mikephil.charting.data.LineDataSet;
+import com.github.mikephil.charting.formatter.ValueFormatter;
+import com.google.android.material.color.MaterialColors;
 import com.google.android.material.snackbar.Snackbar;
+import java.text.ParseException;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import retrofit2.Call;
 import retrofit2.Callback;
 import retrofit2.Response;
 
-// Экран узла: последняя телеметрия
+// Экран узла: график телеметрии (история + поллинг latest) и значения метрик
 public class NodeDetailFragment extends Fragment {
 
     private static final String ARG_NODE_ID = "node_id";
+    private static final long POLL_INTERVAL_MS = 5000; // Период опроса latest
+    private static final int MAX_POINTS = 30;          // Окно графика, последние замеры
+
+    // Цвета линий: CPU и корпус
+    private static final int COLOR_CPU = 0xFF1E6BFF;
+    private static final int COLOR_CASE = 0xFFF57C00;
 
     private String nodeId;
     private TextView cpuTempText;
@@ -32,8 +53,26 @@ public class NodeDetailFragment extends Fragment {
     private TextView voltageText;
     private TextView fanRpmText;
     private TextView receivedAtText;
+    private LineChart telemetryChart;
 
-    // Создание фрагмента с id узла через Arguments (пересоздание фрагментом системой безопасно)
+    // Буфер точек графика (ограниченное окно) и подписи времени к ним
+    private final List<Telemetry> points = new ArrayList<>();
+    private final List<String> timeLabels = new ArrayList<>();
+
+    private final Handler pollHandler = new Handler(Looper.getMainLooper());
+    private boolean chartReady = false;
+
+    // Runnable периодического опроса перезапускает сам себя
+    private final Runnable pollTask = new Runnable() {
+        @Override
+        public void run() {
+            if (nodeId == null) return;
+            fetchLatest(false);
+            pollHandler.postDelayed(this, POLL_INTERVAL_MS);
+        }
+    };
+
+    // Создание фрагмента с id узла через Arguments
     public static NodeDetailFragment newInstance(String nodeId) {
         NodeDetailFragment fragment = new NodeDetailFragment();
         Bundle args = new Bundle();
@@ -68,16 +107,106 @@ public class NodeDetailFragment extends Fragment {
         voltageText = view.findViewById(R.id.voltageValue);
         fanRpmText = view.findViewById(R.id.fanRpmValue);
         receivedAtText = view.findViewById(R.id.receivedAtText);
+        telemetryChart = view.findViewById(R.id.telemetryChart);
 
-        // Загружаем последнюю телеметрию
-        loadLatest();
+        setupChart();
+
+        // История сеет график, latest заполняет таблицу метрик
+        loadHistory();
+        fetchLatest(true);
     }
 
-    private void loadLatest() {
+    @Override
+    public void onResume() {
+        super.onResume();
+        // Периодический опрос только пока экран на переднем плане
+        if (chartReady) {
+            pollHandler.removeCallbacks(pollTask);
+            pollHandler.postDelayed(pollTask, POLL_INTERVAL_MS);
+        }
+    }
+
+    @Override
+    public void onPause() {
+        pollHandler.removeCallbacks(pollTask);
+        super.onPause();
+    }
+
+    @Override
+    public void onDestroyView() {
+        pollHandler.removeCallbacks(pollTask);
+        super.onDestroyView();
+    }
+
+    // Настройка внешнего вида графика
+    private void setupChart() {
+        int textColor = MaterialColors.getColor(requireView(), com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY);
+        int gridColor = MaterialColors.getColor(requireView(), com.google.android.material.R.attr.colorOutlineVariant, Color.LTGRAY);
+
+        telemetryChart.getDescription().setEnabled(false);
+
+        XAxis xAxis = telemetryChart.getXAxis();
+        xAxis.setDrawGridLines(false);
+        xAxis.setTextColor(textColor);
+        xAxis.setGranularity(1f);
+        xAxis.setPosition(XAxis.XAxisPosition.BOTTOM);
+        xAxis.setAxisMinimum(0f);
+        // Подпись по индексу замера — время берём из timeLabels
+        xAxis.setValueFormatter(new ValueFormatter() {
+            @Override
+            public String getFormattedValue(float index) {
+                int i = Math.round(index);
+                if (i < 0 || i >= timeLabels.size()) return "";
+                return timeLabels.get(i);
+            }
+        });
+
+        telemetryChart.getAxisRight().setEnabled(false);
+        telemetryChart.getAxisLeft().setAxisMinimum(0f);
+        telemetryChart.getAxisLeft().setTextColor(textColor);
+        telemetryChart.getAxisLeft().setGridColor(gridColor);
+
+        telemetryChart.getLegend().setTextColor(textColor);
+
+        chartReady = true;
+    }
+
+    // История: сеет график начальными точками (только если буфер ещё пуст)
+    private void loadHistory() {
+        ApiClient.getApi().fetchHistory(nodeId).enqueue(new Callback<TelemetryHistory>() {
+            @Override
+            public void onResponse(@NonNull Call<TelemetryHistory> call, @NonNull Response<TelemetryHistory> response) {
+                // isAdded() не спасает от вью на back stack: нужна и проверка getView()
+                if (!isAdded() || getView() == null) return;
+
+                TelemetryHistory history = response.body();
+                if (response.isSuccessful() && history != null && points.isEmpty()) {
+                    for (Telemetry t : history.getItems()) {
+                        addPoint(t);
+                    }
+                    refreshChart();
+                }
+            }
+
+            @Override
+            public void onFailure(@NonNull Call<TelemetryHistory> call, @NonNull Throwable t) {
+                // Отказ приходит после таймаута сети, когда вью уже может быть разрушена
+                if (!isAdded() || getView() == null) return;
+
+                Snackbar.make(requireView(), "Не удалось загрузить историю", Snackbar.LENGTH_LONG)
+                        .setAnchorView(requireActivity().findViewById(R.id.bottomNav))
+                        .setAction("Повторить", v -> loadHistory())
+                        .show();
+            }
+        });
+    }
+
+    // Загрузка последней телеметрии (участвует и в первичном заполнении, и в поллинге)
+    private void fetchLatest(boolean showToastOnError) {
         ApiClient.getApi().fetchLatest(nodeId).enqueue(new Callback<Telemetry>() {
             @Override
             public void onResponse(@NonNull Call<Telemetry> call, @NonNull Response<Telemetry> response) {
-                if (!isAdded()) return; // Фрагмент мог быть закрыт
+                if (!isAdded() || getView() == null) return;
 
                 Telemetry t = response.body();
                 if (response.isSuccessful() && t != null) {
@@ -88,20 +217,109 @@ public class NodeDetailFragment extends Fragment {
                     voltageText.setText(String.format(Locale.getDefault(), "%.2f В", t.getVoltageV()));
                     fanRpmText.setText(String.format(Locale.getDefault(), "%d об/мин", t.getFanRpm()));
                     receivedAtText.setText("Обновлено: " + t.getReceivedAt());
-                } else {
+
+                    if (chartReady) {
+                        addPoint(t);
+                        refreshChart();
+                    }
+                } else if (showToastOnError) {
+                    // При поллинге не сыпем тост на каждый неуспех
                     Toast.makeText(requireContext(), "Ошибка: " + response.code(), Toast.LENGTH_SHORT).show();
                 }
             }
 
             @Override
             public void onFailure(@NonNull Call<Telemetry> call, @NonNull Throwable t) {
-                if (!isAdded()) return;
+                // Отказ приходит после таймаута сети, когда вью уже может быть разрушена
+                if (!isAdded() || getView() == null) return;
 
+                // Цикл опроса продолжается сам — «Повторить» просто пробует сейчас
                 Snackbar.make(requireView(), "Нет связи с сервером", Snackbar.LENGTH_LONG)
                         .setAnchorView(requireActivity().findViewById(R.id.bottomNav))
-                        .setAction("Повторить", v -> loadLatest())
+                        .setAction("Повторить", v -> {
+                            if (isAdded() && nodeId != null) fetchLatest(true);
+                        })
                         .show();
             }
         });
+    }
+
+    // Добавление точки в буфер с обрезкой окна
+    private void addPoint(Telemetry t) {
+        points.add(t);
+        timeLabels.add(formatTime(t.getReceivedAt()));
+        if (points.size() > MAX_POINTS) {
+            points.remove(0);
+            timeLabels.remove(0);
+        }
+    }
+
+    private void refreshChart() {
+        List<Entry> cpuEntries = new ArrayList<>();
+        List<Entry> caseEntries = new ArrayList<>();
+        for (int i = 0; i < points.size(); i++) {
+            Telemetry t = points.get(i);
+            cpuEntries.add(new Entry(i, (float) t.getCpuTempC()));
+            caseEntries.add(new Entry(i, (float) t.getCaseTempC()));
+        }
+
+        LineDataSet cpuSet = new LineDataSet(cpuEntries, "CPU, °C");
+        cpuSet.setColor(COLOR_CPU);
+        cpuSet.setDrawCircles(false);
+        cpuSet.setDrawValues(false);
+        cpuSet.setLineWidth(2f);
+
+        LineDataSet caseSet = new LineDataSet(caseEntries, "Корпус, °C");
+        caseSet.setColor(COLOR_CASE);
+        caseSet.setDrawCircles(false);
+        caseSet.setDrawValues(false);
+        caseSet.setLineWidth(2f);
+
+        LineData data = new LineData(cpuSet, caseSet);
+        telemetryChart.setData(data);
+
+        // Подписи оси X: показываем не все, а каждые step-ую точку
+        int n = points.size();
+        telemetryChart.getXAxis().setAxisMaximum(Math.max(0, n - 1));
+        int shown = 6;
+        int step = Math.max(1, (n + shown - 1) / shown);
+        XAxis xAxis = telemetryChart.getXAxis();
+        // Прячем сликом неактуальные подписи: fmt сам вернёт "" за границей буфера
+        int finalStep = step;
+        xAxis.setValueFormatter(new ValueFormatter() {
+            @Override
+            public String getFormattedValue(float index) {
+                int i = Math.round(index);
+                if (i < 0 || i >= timeLabels.size()) return "";
+                if (i != 0 && i != n - 1 && i % finalStep != 0) return "";
+                return timeLabels.get(i);
+            }
+        });
+
+        telemetryChart.invalidate();
+    }
+
+    // Подпись времени: клавшийся в received_at формат может быть любым — парсим по-ступенчато, иначе время получения
+    private String formatTime(@Nullable String raw) {
+        if (raw != null) {
+            String parsed = tryParseTime(raw, "yyyy-MM-dd'T'HH:mm:ss");
+            if (parsed == null) parsed = tryParseTime(raw, "EEE, dd MMM yyyy HH:mm:ss 'GMT'");
+            if (parsed != null) return parsed;
+        }
+        SimpleDateFormat out = new SimpleDateFormat("HH:mm:ss", Locale.getDefault());
+        return out.format(new java.util.Date());
+    }
+
+    @Nullable
+    private String tryParseTime(String raw, String pattern) {
+        try {
+            SimpleDateFormat in = new SimpleDateFormat(pattern, Locale.US);
+            java.util.Date d = in.parse(raw);
+            if (d == null) return null;
+            SimpleDateFormat out = new SimpleDateFormat("HH:mm:ss", Locale.getDefault());
+            return out.format(d);
+        } catch (ParseException e) {
+            return null;
+        }
     }
 }
