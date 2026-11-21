@@ -18,7 +18,13 @@
             android:text="Сервер"
             android:textSize="28sp"
             android:textStyle="bold"
-            android:layout_marginBottom="12dp" />
+            android:layout_marginBottom="4dp" />
+
+        <!-- График температуры CPU и корпуса -->
+        <com.github.mikephil.charting.charts.LineChart
+            android:id="@+id/telemetryChart"
+            android:layout_width="match_parent"
+            android:layout_height="240dp" />
 
         <!-- Температура CPU -->
         <LinearLayout
