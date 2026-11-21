@@ -49,7 +49,7 @@ public class NodesFragment extends Fragment {
         loadNodes();
     }
 
-    // Переход к экрану узла с его данными (в back stack для кнопки «назад»)
+    // Переход к экрану узла с его данными
     private void openNodeDetails(Node node) {
         requireActivity().getSupportFragmentManager().beginTransaction()
                 .replace(R.id.contentContainer, NodeDetailFragment.newInstance(node.getId()))
@@ -57,10 +57,14 @@ public class NodesFragment extends Fragment {
                 .commit();
     }
 
+
     private void loadNodes() {
         ApiClient.getApi().fetchNodes().enqueue(new Callback<NodesResponse>() {
+            // Подгрузка данных о серверах
             @Override
             public void onResponse(@NonNull Call<NodesResponse> call, @NonNull Response<NodesResponse> response) {
+                if (!isAdded()) return; // Экран мог смениться за время запроса
+
                 if (response.isSuccessful() && response.body() != null) {
                     List<Node> nodes = response.body().getNodeIds().stream()
                             .map(Node::new)
@@ -70,9 +74,12 @@ public class NodesFragment extends Fragment {
                     Toast.makeText(requireContext(), "Ошибка: " + response.code(), Toast.LENGTH_SHORT).show();
                 }
             }
-
+            // Всплывающее окно,если нет соединения с сервером
             @Override
             public void onFailure(@NonNull Call<NodesResponse> call, @NonNull Throwable t) {
+
+                if (!isAdded() || getView() == null) return;
+
                 Snackbar.make(requireView(), "Нет связи с сервером", Snackbar.LENGTH_LONG)
                         .setAnchorView(requireActivity().findViewById(R.id.bottomNav))
                         .setAction("Повторить", v -> loadNodes())
