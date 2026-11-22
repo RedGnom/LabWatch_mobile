@@ -1,11 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
     <item
-        android:id="@+id/nav_nodes"
-        android:icon="@drawable/server_icon"
-        android:title="Узлы" />
-
-    <item
         android:id="@+id/nav_schedule"
         android:icon="@drawable/ic_nav_chart"
         android:title="Показатели" />

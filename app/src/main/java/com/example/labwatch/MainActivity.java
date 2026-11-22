@@ -7,7 +7,8 @@ import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.fragment.app.Fragment;
-import com.example.labwatch.ui.fragments.NodesFragment;
+import com.example.labwatch.ui.fragments.DashboardFragment;
+import com.example.labwatch.ui.fragments.SettingsFragment;
 import com.google.android.material.bottomnavigation.BottomNavigationView;
 
 public class MainActivity extends AppCompatActivity {
@@ -30,18 +31,22 @@ public class MainActivity extends AppCompatActivity {
 
         // Стартовый фрагмент при первом запуске
         if (savedInstanceState == null) {
-            loadFragment(new NodesFragment());
+            loadFragment(new DashboardFragment());
         }
 
         // Обработка переключения вкладок
         bottomNav.setOnItemSelectedListener(item -> {
             int id = item.getItemId();
 
-            if (id == R.id.nav_nodes) {
-                loadFragment(new NodesFragment());
+            if (id == R.id.nav_schedule) {
+                loadFragment(new DashboardFragment());
                 return true;
             }
 
+            if (id == R.id.nav_profile) {
+                loadFragment(new SettingsFragment());
+                return true;
+            }
 
             return false;
         });
