@@ -173,5 +173,37 @@
             android:textSize="13sp"
             android:textStyle="italic" />
 
+        <!-- Управление вентилятором -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/fanOnButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Вентилятор вкл" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/fanOffButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:text="Вентилятор выкл" />
+        </LinearLayout>
+
+        <!-- Перезагрузка узла (с диалогом подтверждения) -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/rebootButton"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Перезагрузить узел" />
+
     </LinearLayout>
 </ScrollView>

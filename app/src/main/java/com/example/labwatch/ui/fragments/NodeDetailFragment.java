@@ -14,6 +14,8 @@ import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 import com.example.labwatch.R;
 import com.example.labwatch.data.api.ApiClient;
+import com.example.labwatch.data.models.Command;
+import com.example.labwatch.data.models.CommandCreate;
 import com.example.labwatch.data.models.Node;
 import com.example.labwatch.data.models.Telemetry;
 import com.example.labwatch.data.models.TelemetryHistory;
@@ -24,6 +26,7 @@ import com.github.mikephil.charting.data.LineData;
 import com.github.mikephil.charting.data.LineDataSet;
 import com.github.mikephil.charting.formatter.ValueFormatter;
 import com.google.android.material.color.MaterialColors;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
@@ -108,6 +111,11 @@ public class NodeDetailFragment extends Fragment {
         fanRpmText = view.findViewById(R.id.fanRpmValue);
         receivedAtText = view.findViewById(R.id.receivedAtText);
         telemetryChart = view.findViewById(R.id.telemetryChart);
+
+        // Кнопки управления: вентилятор и перезагрузка
+        view.findViewById(R.id.fanOnButton).setOnClickListener(v -> sendCommand("fan_on"));
+        view.findViewById(R.id.fanOffButton).setOnClickListener(v -> sendCommand("fan_off"));
+        view.findViewById(R.id.rebootButton).setOnClickListener(v -> confirmReboot());
 
         setupChart();
 
@@ -242,6 +250,43 @@ public class NodeDetailFragment extends Fragment {
                         .show();
             }
         });
+    }
+
+    // Отправка команды узлу (fan_on | fan_off | restart); результат узел подтвердит через ack
+    private void sendCommand(String type) {
+        if (nodeId == null) return;
+        ApiClient.getApi().createCommand(nodeId, new CommandCreate(type)).enqueue(new Callback<Command>() {
+            @Override
+            public void onResponse(@NonNull Call<Command> call, @NonNull Response<Command> response) {
+                if (!isAdded() || getView() == null) return;
+
+                if (response.isSuccessful()) {
+                    Toast.makeText(requireContext(), "Команда \"" + type + "\" отправлена", Toast.LENGTH_SHORT).show();
+                } else if (response.code() == 404) {
+                    // Сервер возвращает 404, если узел ещё не прислал телеметрию
+                    Toast.makeText(requireContext(), "Узел неизвестен серверу: нет телеметрии", Toast.LENGTH_LONG).show();
+                } else {
+                    Toast.makeText(requireContext(), "Ошибка: " + response.code(), Toast.LENGTH_SHORT).show();
+                }
+            }
+
+            @Override
+            public void onFailure(@NonNull Call<Command> call, @NonNull Throwable t) {
+                if (!isAdded() || getView() == null) return;
+                Toast.makeText(requireContext(), "Нет связи с сервером", Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    // Перезагрузка — разрушительная операция, требуется подтверждение
+    private void confirmReboot() {
+        if (nodeId == null) return;
+        new MaterialAlertDialogBuilder(requireContext())
+                .setTitle("Перезагрузка узла")
+                .setMessage("Отправить команду перезагрузки для " + new Node(nodeId).getDisplayName() + "?")
+                .setPositiveButton("Перезагрузить", (d, w) -> sendCommand("restart"))
+                .setNegativeButton("Отмена", null)
+                .show();
     }
 
     // Добавление точки в буфер с обрезкой окна
