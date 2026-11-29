@@ -6,6 +6,11 @@
         android:title="Показатели" />
 
     <item
+        android:id="@+id/nav_journal"
+        android:icon="@drawable/ic_nav_journal"
+        android:title="Журнал" />
+
+    <item
         android:id="@+id/nav_profile"
         android:icon="@drawable/ic_nav_profile"
         android:title="Профиль" />
