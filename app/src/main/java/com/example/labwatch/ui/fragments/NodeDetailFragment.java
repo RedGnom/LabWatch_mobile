@@ -28,7 +28,7 @@ import com.github.mikephil.charting.formatter.ValueFormatter;
 import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
-import java.text.ParseException;
+import com.example.labwatch.util.TimeFormatUtil;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.List;
@@ -116,6 +116,7 @@ public class NodeDetailFragment extends Fragment {
         view.findViewById(R.id.fanOnButton).setOnClickListener(v -> sendCommand("fan_on"));
         view.findViewById(R.id.fanOffButton).setOnClickListener(v -> sendCommand("fan_off"));
         view.findViewById(R.id.rebootButton).setOnClickListener(v -> confirmReboot());
+        view.findViewById(R.id.thresholdsButton).setOnClickListener(v -> openThresholds());
 
         setupChart();
 
@@ -156,6 +157,7 @@ public class NodeDetailFragment extends Fragment {
         XAxis xAxis = telemetryChart.getXAxis();
         xAxis.setDrawGridLines(false);
         xAxis.setTextColor(textColor);
+        xAxis.setTextSize(15f); // дефолт ~10f — укрупнено для читаемости
         xAxis.setGranularity(1f);
         xAxis.setPosition(XAxis.XAxisPosition.BOTTOM);
         xAxis.setAxisMinimum(0f);
@@ -172,9 +174,11 @@ public class NodeDetailFragment extends Fragment {
         telemetryChart.getAxisRight().setEnabled(false);
         telemetryChart.getAxisLeft().setAxisMinimum(0f);
         telemetryChart.getAxisLeft().setTextColor(textColor);
+        telemetryChart.getAxisLeft().setTextSize(15f);
         telemetryChart.getAxisLeft().setGridColor(gridColor);
 
         telemetryChart.getLegend().setTextColor(textColor);
+        telemetryChart.getLegend().setTextSize(16f);
 
         chartReady = true;
     }
@@ -188,7 +192,12 @@ public class NodeDetailFragment extends Fragment {
                 if (!isAdded() || getView() == null) return;
 
                 TelemetryHistory history = response.body();
-                if (response.isSuccessful() && history != null && points.isEmpty()) {
+                if (response.isSuccessful() && history != null) {
+                    // История заменяет буфер: ответ может прийти позже первого live-замера
+                    // (гонка loadHistory/fetchLatest), и old guard points.isEmpty()
+                    // молча выбрасывал всю историю
+                    points.clear();
+                    timeLabels.clear();
                     for (Telemetry t : history.getItems()) {
                         addPoint(t);
                     }
@@ -289,6 +298,15 @@ public class NodeDetailFragment extends Fragment {
                 .show();
     }
 
+    // Переход к экрану настройки порогов узла (GET/PUT nodes/:id/config)
+    private void openThresholds() {
+        if (nodeId == null) return;
+        requireActivity().getSupportFragmentManager().beginTransaction()
+                .replace(R.id.contentContainer, ThresholdsFragment.newInstance(nodeId))
+                .addToBackStack(null)
+                .commit();
+    }
+
     // Добавление точки в буфер с обрезкой окна
     private void addPoint(Telemetry t) {
         points.add(t);
@@ -346,25 +364,9 @@ public class NodeDetailFragment extends Fragment {
 
     // Подпись времени: клавшийся в received_at формат может быть любым — парсим по-ступенчато, иначе время получения
     private String formatTime(@Nullable String raw) {
-        if (raw != null) {
-            String parsed = tryParseTime(raw, "yyyy-MM-dd'T'HH:mm:ss");
-            if (parsed == null) parsed = tryParseTime(raw, "EEE, dd MMM yyyy HH:mm:ss 'GMT'");
-            if (parsed != null) return parsed;
-        }
+        String parsed = TimeFormatUtil.parseToTime(raw);
+        if (parsed != null) return parsed;
         SimpleDateFormat out = new SimpleDateFormat("HH:mm:ss", Locale.getDefault());
         return out.format(new java.util.Date());
-    }
-
-    @Nullable
-    private String tryParseTime(String raw, String pattern) {
-        try {
-            SimpleDateFormat in = new SimpleDateFormat(pattern, Locale.US);
-            java.util.Date d = in.parse(raw);
-            if (d == null) return null;
-            SimpleDateFormat out = new SimpleDateFormat("HH:mm:ss", Locale.getDefault());
-            return out.format(d);
-        } catch (ParseException e) {
-            return null;
-        }
     }
 }
